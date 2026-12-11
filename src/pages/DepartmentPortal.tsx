@@ -122,7 +122,7 @@ function DepartmentChooser() {
   )
 }
 
-export default function DepartmentPortal() {
+export default function DepartmentPortal({ dashboardMode = false }: { dashboardMode?: boolean }) {
   const { department: departmentSlug } = useParams()
   const { profile } = useAuth()
   const [metrics, setMetrics] = useState<WorkspaceMetric[]>([])
@@ -160,8 +160,8 @@ export default function DepartmentPortal() {
   }, [reviewerHome, selectedDepartment])
 
   if (!profile) return null
-  if (!departmentSlug && profile.role === 'Admin') return <DepartmentChooser />
-  if (!departmentSlug && defaultSlug) return <Navigate to={`/departments/${defaultSlug}`} replace />
+  if (!departmentSlug && profile.role === 'Admin' && !dashboardMode) return <DepartmentChooser />
+  if (!departmentSlug && defaultSlug && !dashboardMode) return <Navigate to={`/departments/${defaultSlug}`} replace />
   if (!departmentSlug && !defaultSlug) {
     return (
       <>
@@ -192,8 +192,11 @@ export default function DepartmentPortal() {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title={`${selectedDepartment.name} Portal`} description={selectedDepartment.description} />
-        {profile.role === 'Admin' && (
+        <PageHeader
+          title={dashboardMode ? `${selectedDepartment.name} Dashboard` : `${selectedDepartment.name} Portal`}
+          description={dashboardMode ? `${selectedDepartment.description} · Department metrics and performance` : selectedDepartment.description}
+        />
+        {profile.role === 'Admin' && !dashboardMode && (
           <Link to="/departments" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
             All departments
           </Link>
@@ -223,7 +226,7 @@ export default function DepartmentPortal() {
         </section>
       )}
 
-      <section>
+      {!dashboardMode && <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-slate-900">Department workflows</h2>
           <span className="text-xs text-slate-500">Your role and department control access</span>
@@ -252,7 +255,7 @@ export default function DepartmentPortal() {
             })}
           </div>
         )}
-      </section>
+      </section>}
     </>
   )
 }

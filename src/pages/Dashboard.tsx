@@ -9,17 +9,27 @@ import { getDepartmentMetrics, type WorkspaceMetric } from '../services/departme
 import { useAuth } from '../contexts/useAuth'
 import ReviewerDashboard from './ReviewerDashboard'
 import DepartmentPortal from './DepartmentPortal'
-import { getDepartmentSlug } from '../utils/departments'
-import { Navigate } from 'react-router-dom'
+import { getDepartmentSlug, normalizeDepartmentName } from '../utils/departments'
 
 const colors = ['#0f766e', '#2563eb', '#f59e0b', '#ef4444', '#8b5cf6', '#10b981']
+const financeOperationsKpiLabels = new Set([
+  'Active Applications',
+  'Total Finance Requested',
+  'Avg. Application Value',
+  'Approval Rate',
+  'Total Principal Disbursed',
+  'Interest Expected',
+  'Repayments Collected',
+  'Loan Outstanding',
+])
 
 export default function Dashboard() {
   const { profile } = useAuth()
   if (profile?.role === 'Document Reviewer') return <ReviewerDashboard />
+  if (normalizeDepartmentName(profile?.department) === 'Finance Operations') return <CrmDashboard />
   if (profile?.role !== 'Admin') {
     const departmentSlug = getDepartmentSlug(profile?.department)
-    if (departmentSlug) return <Navigate to={`/departments/${departmentSlug}`} replace />
+    if (departmentSlug) return <DepartmentPortal dashboardMode />
     if (profile) return <DepartmentPortal />
   }
   return <CrmDashboard />
@@ -27,6 +37,8 @@ export default function Dashboard() {
 
 function CrmDashboard() {
   const { profile } = useAuth()
+  const isFinanceOperationsViewer = profile?.role !== 'Admin'
+    && normalizeDepartmentName(profile?.department) === 'Finance Operations'
   const [kpis, setKpis] = useState<Record<string, string | number>>({})
   const [appStatus, setAppStatus] = useState<{ name: string; value: number }[]>([])
   const [docStatus, setDocStatus] = useState<{ name: string; value: number }[]>([])
@@ -48,12 +60,20 @@ function CrmDashboard() {
       setLoading(true)
       setError('')
       setAccessWarning('')
+      const isFinanceOperationsViewer = profile?.role !== 'Admin'
+        && normalizeDepartmentName(profile?.department) === 'Finance Operations'
       try {
         const [customers, applications, followups, documents, loans, schedules] = await Promise.all([
-          supabase.from('customers').select('id,customer_status,created_at'),
+        isFinanceOperationsViewer
+          ? Promise.resolve({ data: [], error: null })
+          : supabase.from('customers').select('id,customer_status,created_at'),
           supabase.from('finance_applications').select('id,application_status,requested_amount'),
-          supabase.from('follow_ups').select('id,follow_up_date,follow_up_time,is_completed'),
-          supabase.from('customer_documents').select('id,verification_status').is('deleted_at', null).eq('is_current', true),
+        isFinanceOperationsViewer
+          ? Promise.resolve({ data: [], error: null })
+          : supabase.from('follow_ups').select('id,follow_up_date,follow_up_time,is_completed'),
+        isFinanceOperationsViewer
+          ? Promise.resolve({ data: [], error: null })
+          : supabase.from('customer_documents').select('id,verification_status').is('deleted_at', null).eq('is_current', true),
           supabase.from('loans').select('id,principal_amount,total_interest,total_principal_paid,total_interest_paid,outstanding_balance,loan_status'),
           supabase.from('loan_repayment_schedules').select('id,due_date,status,total_installment,paid_amount'),
         ])
@@ -132,7 +152,7 @@ function CrmDashboard() {
       active = false
       window.removeEventListener('finance_crm_data_changed', refresh)
     }
-  }, [profile?.role])
+  }, [profile?.department, profile?.role])
 
   useEffect(() => {
     let active = true
@@ -193,7 +213,12 @@ function CrmDashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" description="Executive summary and real-time CRM performance" />
+      <PageHeader
+        title={isFinanceOperationsViewer ? 'Finance Operations Dashboard' : 'Dashboard'}
+        description={isFinanceOperationsViewer
+          ? 'Loan servicing, finance applications, and repayment performance'
+          : 'Executive summary and real-time CRM performance'}
+      />
       {!isSupabaseConfigured ? (
         <SetupNotice />
       ) : (
@@ -235,7 +260,9 @@ function CrmDashboard() {
               </section>
 
               <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {Object.entries(kpis).map(([label, value]) => (
+                {Object.entries(kpis)
+                  .filter(([label]) => !isFinanceOperationsViewer || financeOperationsKpiLabels.has(label))
+                  .map(([label, value]) => (
                   <div key={label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-medium uppercase tracking-wider text-slate-500">{label}</div>
@@ -243,11 +270,12 @@ function CrmDashboard() {
                     </div>
                     <div className="mt-2 text-2xl font-bold text-slate-900">{value}</div>
                   </div>
-                ))}
+                  ))}
               </div>
 
-              <div className="grid gap-5 xl:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className={isFinanceOperationsViewer ? 'grid gap-5' : 'grid gap-5 xl:grid-cols-2'}>
+                {!isFinanceOperationsViewer && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="mb-4 font-semibold text-slate-800">Monthly Customer Acquisition</h2>
                   <div className="h-72">
                     <ResponsiveContainer>
@@ -259,7 +287,8 @@ function CrmDashboard() {
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                </div>
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="mb-4 font-semibold text-slate-800">Finance Application Pipeline</h2>
@@ -278,7 +307,8 @@ function CrmDashboard() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
+                {!isFinanceOperationsViewer && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
                   <h2 className="mb-4 font-semibold text-slate-800">Document Verification Status</h2>
                   <div className="h-72">
                     <ResponsiveContainer>
@@ -293,7 +323,8 @@ function CrmDashboard() {
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
-                </div>
+                  </div>
+                )}
               </div>
             </>
           )}
